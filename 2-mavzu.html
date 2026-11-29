@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2-mavzu: 3D Masshtab va Proyeksiya Musobaqasi (8-sinf Chizmachilik)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<!-- Firebase SDK (compat) -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<style>
+  :root {
+    --bg: #080d1a;
+    --panel: #11192e;
+    --panel-2: #1a2542;
+    --accent: #38bdf8;
+    --gold: #facc15;
+    --silver: #cbd5e1;
+    --bronze: #fb923c;
+    --ok: #22c55e;
+    --err: #ef4444;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --grid: rgba(56, 189, 248, 0.11);
+  }
+  * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    min-height: 100vh; display: flex; flex-direction: column; padding: 14px;
+    overflow-x: hidden;
+  }
+  #fireworksCanvas {
+    position: fixed; inset: 0; pointer-events: none; z-index: 9999; display: none;
+  }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    background: linear-gradient(135deg, #11192e 0%, #1e1b4b 100%);
+    padding: 12px 18px; border-radius: 14px; border: 1px solid #2e3c5e; margin-bottom: 14px;
+  }
+  .title-box h1 { margin: 0; font-size: 1.15rem; color: var(--accent); }
+  .title-box span { font-size: 0.8rem; color: var(--muted); }
+  .hud { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .pill {
+    background: #0b1224; border: 1px solid #334155; padding: 6px 13px;
+    border-radius: 999px; font-weight: 700; font-size: 0.88rem;
+  }
+  .pill.timer { border-color: var(--gold); color: var(--gold); font-variant-numeric: tabular-nums; }
+  .pill.score { border-color: var(--ok); color: #86efac; }
+
+  .screen { display: none; flex: 1; }
+  .screen.active { display: flex; flex-direction: column; }
+
+  .lobby-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 1050px; margin: 0 auto; width: 100%;
+  }
+  @media (max-width: 820px) { .lobby-grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid #2e3c5e; border-radius: 16px; padding: 18px;
+    display: flex; flex-direction: column;
+  }
+  .card h2 { margin: 0 0 10px 0; font-size: 1.05rem; color: #e2e8f0; }
+
+  input[type="text"], input[type="number"] {
+    background: #0b1224; color: white; border: 1px solid #475569;
+    padding: 10px 12px; border-radius: 10px; font-size: 0.98rem; width: 100%;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+  button {
+    border: none; border-radius: 10px; padding: 11px 16px; font-weight: 700;
+    cursor: pointer; font-size: 0.94rem; transition: transform 0.1s, opacity 0.2s;
+  }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #081226; }
+  .btn-ok { background: var(--ok); color: #042611; }
+  .btn-gold { background: var(--gold); color: #1f1600; }
+  .btn-dark { background: #1e293b; color: #e2e8f0; border: 1px solid #475569; }
+  .btn-dark.active { background: var(--accent); color: #081226; border-color: var(--accent); }
+
+  .qr-wrap {
+    display: flex; align-items: center; gap: 16px; background: #0b1224;
+    padding: 14px; border-radius: 12px; border: 1px solid #334155; margin: 10px 0;
+  }
+  #qrcode { background: white; padding: 8px; border-radius: 8px; min-width: 126px; min-height: 126px; }
+  .roster-list {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px;
+    max-height: 220px; overflow-y: auto; margin: 10px 0; padding: 4px;
+  }
+  .student-chip {
+    background: #1a2542; border: 1px solid #334155; padding: 7px 10px;
+    border-radius: 8px; font-size: 0.85rem; display: flex; justify-content: space-between;
+  }
+
+  /* Game Layout */
+  .game-grid {
+    display: grid; grid-template-columns: 1.25fr 0.95fr; gap: 14px; flex: 1;
+  }
+  @media (max-width: 900px) { .game-grid { grid-template-columns: 1fr; } }
+
+  .viewport {
+    position: relative; flex: 1; min-height: 360px; border-radius: 12px;
+    background-color: #060b16;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 20px 20px;
+    border: 2px solid #263452; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .drag-hint {
+    position: absolute; bottom: 10px; left: 12px;
+    background: rgba(11, 18, 36, 0.88); border: 1px solid #334155;
+    padding: 5px 10px; border-radius: 8px; font-size: 0.78rem; color: #cbd5e1;
+    pointer-events: none;
+  }
+
+  .ctrl-box {
+    background: var(--panel-2); border: 1px solid #334155;
+    border-radius: 10px; padding: 12px; margin-bottom: 10px;
+  }
+  .ctrl-box label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; }
+
+  .opt-btn {
+    width: 100%; text-align: left; background: #0b1224; border: 1px solid #475569;
+    color: #e2e8f0; padding: 11px 14px; border-radius: 10px; margin-bottom: 8px;
+    display: flex; justify-content: space-between; align-items: center; font-weight: 600;
+  }
+  .opt-btn.picked-ok { border-color: var(--ok); background: rgba(34, 197, 94, 0.18); }
+  .opt-btn.picked-err { border-color: var(--err); background: rgba(239, 68, 68, 0.18); }
+
+  .mark-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 50%; font-weight: 900; font-size: 1rem;
+  }
+  .mark-ok { background: var(--ok); color: #042611; }
+  .mark-err { background: var(--err); color: white; }
+
+  /* Podium & Results */
+  .podium {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 0; align-items: end;
+  }
+  @media (max-width: 700px) { .podium { grid-template-columns: 1fr; } }
+  .podium-card {
+    background: #1a2542; border-radius: 14px; padding: 16px; text-align: center;
+    border: 2px solid #334155;
+  }
+  .podium-card.first {
+    border-color: var(--gold); background: linear-gradient(180deg, rgba(250,204,21,0.18), #1a2542);
+    transform: translateY(-6px); box-shadow: 0 0 24px rgba(250, 204, 21, 0.25);
+  }
+  .podium-card.second { border-color: var(--silver); }
+  .podium-card.third { border-color: var(--bronze); }
+  .medal { font-size: 2.2rem; display: block; margin-bottom: 6px; }
+
+  .rank-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  .rank-table th, .rank-table td {
+    padding: 9px 12px; border-bottom: 1px solid #2e3c5e; text-align: left; font-size: 0.9rem;
+  }
+  .rank-table th { color: var(--muted); }
+  .my-row { background: rgba(56, 189, 248, 0.18); font-weight: 700; }
+
+  .review-item {
+    background: #0b1224; border-left: 4px solid var(--accent); padding: 10px 14px;
+    border-radius: 8px; margin-bottom: 8px; font-size: 0.9rem; line-height: 1.45;
+  }
+  .review-item.bad { border-left-color: var(--err); }
+  .review-item.good { border-left-color: var(--ok); }
+</style>
+</head>
+<body>
+
+<canvas id="fireworksCanvas"></canvas>
+
+<header>
+  <div class="title-box">
+    <h1>2-mavzu: 3D Masshtab va Proyeksiya Musobaqasi</h1>
+    <span>8-sinf chizmachilik • Raqamli 3D modellar asosida sinf va yakka bellashuv</span>
+  </div>
+  <div class="hud">
+    <div class="pill" id="modeBadge">Kutish zali</div>
+    <div class="pill timer" id="timerBadge">05:00</div>
+    <div class="pill score" id="scoreBadge" style="display:none;">Ball: 0</div>
+  </div>
+</header>
+
+<!-- 1-EKRAN: KIRISH VA QR KODLI SINF ZALI -->
+<section id="lobbyScreen" class="screen active">
+  <div class="lobby-grid">
+    <!-- O'quvchi kirish bo'limi -->
+    <div class="card">
+      <h2>O'quvchi sifatida kirish</h2>
+      <p style="color:var(--muted);font-size:0.9rem;margin-top:0;">
+        Ism-familiyangizni kiriting. Sinf musobaqasiga qo'shilishingiz yoki darhol yakka holda yechishingiz mumkin.
+      </p>
+      <div style="margin-bottom:12px;">
+        <label style="display:block;font-size:0.85rem;margin-bottom:5px;color:#cbd5e1;">Ism va familiya:</label>
+        <input type="text" id="studentNameInput" placeholder="Masalan: Karimov Sardor" maxlength="28">
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button class="btn-primary" id="joinClassBtn" style="flex:1;">Sinf ro'yxatiga qo'shilish (QR)</button>
+        <button class="btn-dark" id="soloStartBtn" style="flex:1;">Bir o'zim yechaman (5:00)</button>
+      </div>
+      <div id="waitingBanner" style="display:none;margin-top:14px;padding:12px;border-radius:10px;background:rgba(56,189,248,0.14);border:1px solid var(--accent);">
+        <strong>Siz ro'yxatga qo'shildingiz!</strong><br>
+        <span style="font-size:0.88rem;color:#cbd5e1;">O'qituvchi bosh ekranidan "O'yinni boshlash" tugmasini bosishini kuting — barcha bir vaqtda boshlaydi.</span>
+      </div>
+
+      <details style="margin-top:auto;padding-top:14px;color:var(--muted);font-size:0.82rem;">
+        <summary style="cursor:pointer;color:#7dd3fc;">Firebase REAL sinxronlash sozlamasi (ixtiyoriy)</summary>
+        <p style="margin:6px 0;">
+          30 ta telefon bir vaqtda bitta ekranga jonli ulanishi uchun Firebase Realtime Database <code>databaseURL</code> manzilini shu yerga kiriting va saqlang:
+        </p>
+        <div style="display:flex;gap:6px;">
+          <input type="text" id="fbUrlInput" placeholder="https://loyiha-nomi-default-rtdb.firebaseio.com">
+          <button class="btn-dark" id="saveFbBtn">Ulash</button>
+        </div>
+        <div id="fbStatus" style="margin-top:5px;color:#86efac;"></div>
+      </details>
+    </div>
+
+    <!-- O'qituvchi bosh ekrani (QR kod + 30 o'quvchi ro'yxati) -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2>O'qituvchi ekrani: QR kod va ro'yxat</h2>
+        <span class="pill" id="countBadge">0 / 30 o'quvchi</span>
+      </div>
+      <div class="qr-wrap">
+        <div id="qrcode"></div>
+        <div style="font-size:0.86rem;color:#cbd5e1;line-height:1.45;">
+          <strong>1.</strong> O'quvchilar telefon kamerasi bilan QR kodni skanerlaydi.<br>
+          <strong>2.</strong> Kamida <strong>2 nafar</strong> (30 nafargacha) o'quvchi kirgach start tugmasi ochiladi.<br>
+          <strong>3.</strong> Barcha bir soniyada boshlaydi (5 daqiqa).
+        </div>
+      </div>
+
+      <div class="roster-list" id="rosterList"></div>
+
+      <div style="display:flex;gap:10px;margin-top:auto;padding-top:10px;flex-wrap:wrap;">
+        <button class="btn-gold" id="startClassBtn" disabled style="flex:2;">O'yinni boshlash (kamida 2 o'quvchi kerak)</button>
+        <button class="btn-dark" id="resetRoomBtn" style="flex:1;">Ro'yxatni tozalash</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2-EKRAN: O'YIN JARAYONI (KETMA-KET TOPSHIRIQLAR) -->
+<section id="gameScreen" class="screen">
+  <div class="game-grid">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 id="stepHeader">1-topshiriq / 8</h2>
+        <button class="btn-dark" id="resetCamBtn" style="padding:5px 10px;font-size:0.8rem;">3D rakursni tiklash</button>
+      </div>
+      <div class="viewport" id="viewport">
+        <svg id="sceneSvg" width="100%" height="360" viewBox="0 0 560 360"></svg>
+        <div class="drag-hint" id="dragHint">3D detalni aylantirish uchun sudrang</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 id="taskPromptTitle">Topshiriq sharti</h2>
+      <div id="taskControls" style="margin-top:6px;"></div>
+      <div id="instantMarkArea" style="margin-top:10px;min-height:36px;"></div>
+      <div style="display:flex;gap:10px;margin-top:auto;padding-top:12px;">
+        <button class="btn-primary" id="submitStepBtn" style="flex:1;">Javobni belgilash</button>
+        <button class="btn-ok" id="nextStepBtn" style="display:none;flex:1;">Keyingi topshiriq →</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3-EKRAN: YAKUNIY REYTING, MEDALLAR VA XATOLAR TAHLILI -->
+<section id="resultScreen" class="screen">
+  <div style="max-width:1050px;margin:0 auto;width:100%;display:flex;flex-direction:column;gap:16px;">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <h2>Musobaqa yakuni: G'oliblar va Reyting</h2>
+        <div id="personalRankBanner" class="pill" style="border-color:var(--gold);color:var(--gold);font-size:0.95rem;"></div>
+      </div>
+
+      <!-- Top 3 podium -->
+      <div class="podium" id="podiumArea"></div>
+
+      <!-- Qolgan barcha o'quvchilarning ketma-ket o'rni -->
+      <table class="rank-table">
+        <thead>
+          <tr>
+            <th>O'rin</th>
+            <th>O'quvchi</th>
+            <th>To'g'ri javob</th>
+            <th>Sarflangan vaqt</th>
+            <th>Jami ball</th>
+          </tr>
+        </thead>
+        <tbody id="rankTableBody"></tbody>
+      </table>
+    </div>
+
+    <!-- Oxirida tekshirish: nima sababdan xato bo'lgani tahlili -->
+    <div class="card">
+      <h2>Javoblar tahlili (Xato sabablari va to'g'ri yechimlar)</h2>
+      <p style="color:var(--muted);font-size:0.88rem;margin-top:0;">
+        Yechish vaqtida faqat yashil (✓) yoki qizil (✕) belgi ko'rsatildi. Quyida har bir topshiriqning batafsil izohi bilan tanishing:
+      </p>
+      <div id="reviewList"></div>
+      <div style="margin-top:12px;">
+        <button class="btn-primary" onclick="location.reload()">Bosh sahifaga qaytish</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+// ================= QR KOD YARATISH =================
+const pageUrl = window.location.href.split('#')[0];
+new QRCode(document.getElementById("qrcode"), {
+  text: pageUrl,
+  width: 112,
+  height: 112,
+  colorDark: "#080d1a",
+  colorLight: "#ffffff"
+});
+
+// ================= FIREBASE / SINXRON HOLAT =================
+let db = null;
+let roomRef = null;
+const ROOM_ID = "chizmachilik_8sinf_mavzu2";
+const savedFbUrl = localStorage.getItem("chizmachilik_fb_url") || "";
+document.getElementById("fbUrlInput").value = savedFbUrl;
+
+function initFirebase(url) {
+  if (!url) return false;
+  try {
+    if (!firebase.apps.length) {
+      firebase.initializeApp({ databaseURL: url });
+    }
+    db = firebase.database();
+    roomRef = db.ref("rooms/" + ROOM_ID);
+    document.getElementById("fbStatus").textContent = "Real-time baza ulandi!";
+    listenRoom();
+    return true;
+  } catch (e) {
+    document.getElementById("fbStatus").textContent = "Ulanishda xatolik: manzilni tekshiring.";
+    return false;
+  }
+}
+
+document.getElementById("saveFbBtn").addEventListener("click", () => {
+  const u = document.getElementById("fbUrlInput").value.trim();
+  localStorage.setItem("chizmachilik_fb_url", u);
+  initFirebase(u);
+});
+
+// Lokal sinxronlash (bir brauzer ichidagi tablar uchun zaxira kanal)
+const bc = ("BroadcastChannel" in window) ? new BroadcastChannel(ROOM_ID) : null;
+
+let myId = "stu_" + Math.random().toString(36).slice(2, 9);
+let myName = "";
+let isSolo = false;
+let players = {}; // { id: { name, score, correct, elapsedSec, finished } }
+let roomStatus = "lobby"; // lobby | running | finished
+let startTimeMs = 0;
+let timerInterval = null;
+const TOTAL_SECONDS = 300; // 5 daqiqa
+
+function syncRosterUI() {
+  const list = Object.entries(players);
+  const count = list.length;
+  document.getElementById("countBadge").textContent = `${count} / 30 o'quvchi`;
+  const rosterEl = document.getElementById("rosterList");
+  rosterEl.innerHTML = list.map(([id, p], i) => `
+    <div class="student-chip">
+      <span>${i + 1}. ${escapeHtml(p.name)}</span>
+      <span style="color:#86efac;">●</span>
+    </div>
+  `).join("");
+
+  const startBtn = document.getElementById("startClassBtn");
+  if (count >= 2 && count <= 30) {
+    startBtn.disabled = false;
+    startBtn.textContent = `O'yinni boshlash (${count} o'quvchi, 5:00)`;
+  } else {
+    startBtn.disabled = true;
+    startBtn.textContent = `O'yinni boshlash (kamida 2 o'quvchi kerak)`;
+  }
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function broadcastLocal(payload) {
+  if (bc) bc.postMessage(payload);
+}
+
+if (bc) {
+  bc.onmessage = (ev) => {
+    const msg = ev.data;
+    if (msg.type === "join") {
+      if (Object.keys(players).length < 30) {
+        players[msg.id] = msg.player;
+        syncRosterUI();
+      }
+    } else if (msg.type === "start") {
+      if (myName && !isSolo && roomStatus === "lobby") {
+        beginGame(msg.startTime);
+      }
+    } else if (msg.type === "finish") {
+      players[msg.id] = msg.player;
+      if (roomStatus === "finished") renderResults();
+    } else if (msg.type === "reset") {
+      players = {}; roomStatus = "lobby"; syncRosterUI();
+    }
+  };
+}
+
+function listenRoom() {
+  if (!roomRef) return;
+  roomRef.on("value", snap => {
+    const data = snap.val() || {};
+    players = data.players || {};
+    syncRosterUI();
+    if (data.status === "running" && roomStatus === "lobby" && myName && !isSolo) {
+      beginGame(data.startTime || Date.now());
+    }
+    if (roomStatus === "finished") {
+      renderResults();
+    }
+  });
+}
+
+if (savedFbUrl) initFirebase(savedFbUrl);
+
+// ================= LOBBY TUGMALARI =================
+document.getElementById("joinClassBtn").addEventListener("click", () => {
+  const name = document.getElementById("studentNameInput").value.trim();
+  if (!name) { alert("Iltimos, ism-familiyangizni kiriting!"); return; }
+  if (Object.keys(players).length >= 30) { alert("Ro'yxat to'lgan (maksimal 30 o'quvchi)."); return; }
+
+  myName = name;
+  isSolo = false;
+  const pObj = { name: myName, score: 0, correct: 0, elapsedSec: 300, finished: false };
+  players[myId] = pObj;
+  syncRosterUI();
+
+  if (roomRef) {
+    roomRef.child("players/" + myId).set(pObj);
+  } else {
+    broadcastLocal({ type: "join", id: myId, player: pObj });
+  }
+
+  document.getElementById("waitingBanner").style.display = "block";
+  document.getElementById("joinClassBtn").disabled = true;
+  document.getElementById("soloStartBtn").disabled = true;
+});
+
+document.getElementById("soloStartBtn").addEventListener("click", () => {
+  const name = document.getElementById("studentNameInput").value.trim() || "O'quvchi (Yakka)";
+  myName = name;
+  isSolo = true;
+  players = { [myId]: { name: myName, score: 0, correct: 0, elapsedSec: 300, finished: false } };
+  beginGame(Date.now());
+});
+
+document.getElementById("startClassBtn").addEventListener("click", () => {
+  const now = Date.now();
+  if (roomRef) {
+    roomRef.update({ status: "running", startTime: now });
+  } else {
+    broadcastLocal({ type: "start", startTime: now });
+  }
+  if (myName && !isSolo) {
+    beginGame(now);
+  } else {
+    // O'qituvchi ekrani ham jonli reytingni kuzatishi uchun
+    myName = "";
+    roomStatus = "finished";
+    switchScreen("resultScreen");
+    renderResults();
+  }
+});
+
+document.getElementById("resetRoomBtn").addEventListener("click", () => {
+  players = {};
+  roomStatus = "lobby";
+  if (roomRef) roomRef.set({ status: "lobby", players: {} });
+  broadcastLocal({ type: "reset" });
+  syncRosterUI();
+});
+
+// ================= 3D PROYEKSIYA ENGINE =================
+let rotY = -0.55, rotX = 0.42, dragging = false, lx = 0, ly = 0;
+const viewport = document.getElementById("viewport");
+viewport.addEventListener("pointerdown", e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+window.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  rotY += (e.clientX - lx) * 0.012;
+  rotX = Math.max(-1.1, Math.min(1.1, rotX + (e.clientY - ly) * 0.012));
+  lx = e.clientX; ly = e.clientY;
+  renderStepScene();
+});
+window.addEventListener("pointerup", () => { dragging = false; });
+document.getElementById("resetCamBtn").addEventListener("click", () => {
+  rotY = -0.55; rotX = 0.42; renderStepScene();
+});
+
+function proj3D(x, y, z, cx, cy, s) {
+  const x1 = x * Math.cos(rotY) - z * Math.sin(rotY);
+  const z1 = x * Math.sin(rotY) + z * Math.cos(rotY);
+  const y2 = y * Math.cos(rotX) - z1 * Math.sin(rotX);
+  return { x: cx + x1 * s, y: cy - y2 * s };
+}
+
+function box3D(w, h, d, cx, cy, s, cTop, cFront, cSide) {
+  const hw = w/2, hh = h/2, hd = d/2;
+  const p = [
+    proj3D(-hw,-hh, hd,cx,cy,s), proj3D(hw,-hh, hd,cx,cy,s),
+    proj3D( hw, hh, hd,cx,cy,s), proj3D(-hw, hh, hd,cx,cy,s),
+    proj3D(-hw,-hh,-hd,cx,cy,s), proj3D(hw,-hh,-hd,cx,cy,s),
+    proj3D( hw, hh,-hd,cx,cy,s), proj3D(-hw, hh,-hd,cx,cy,s)
+  ];
+  const f = (idx, fill) => `<polygon points="${idx.map(i=>p[i].x.toFixed(1)+','+p[i].y.toFixed(1)).join(' ')}" fill="${fill}" stroke="#bae6fd" stroke-width="1.5"/>`;
+  return f([4,5,6,7],"#0f172a") + f([3,2,6,7],cTop) + f([0,1,2,3],cFront) + f([1,5,6,2],cSide);
+}
+
+// ================= 8 TA KETMA-KET TOPSHIRIQ =================
+const steps = [
+  {
+    type: "m1",
+    title: "1-topshiriq: Teskari muhandislik (2D M 1:5 → 3D detal)",
+    prompt: "Chapdagi 2D chizma <strong>M 1:5</strong> masshtabda chizilgan (kesma 30 mm). Slayder bilan 3D detalning haqiqiy uzunligi <strong>L</strong> ni tiklang:",
+    explain: "M 1:5 masshtab tasvir haqiqiy detaldan 5 marta kichikligini bildiradi. Chizmadagi 30 mm kesmani 5 ga ko'paytirsak, 3D detalning haqiqiy uzunligi L = 150 mm bo'ladi."
+  },
+  {
+    type: "m2",
+    title: "2-topshiriq: A4 formatga mos masshtab tanlash",
+    prompt: "O'lchamlari <strong>360 × 220 mm</strong> bo'lgan detalni <strong>A4 (210 × 297 mm)</strong> ramkasiga sig'adigan va eng yirik ko'rinadigan standart masshtabga keltiring:",
+    explain: "M 1:1 da detal A4 varaqdan tashqariga chiqib ketadi. M 1:2 masshtabda detal 180 × 110 mm bo'lib, A4 ramkasiga eng qulay va yirik ko'rinishda joylashadi."
+  },
+  {
+    type: "m3",
+    title: "3-topshiriq: Tutashma yoyi va radius masshtabi (M 2:1)",
+    prompt: "3D detal burchagidagi tutashma radiusi <strong>R = 20 mm</strong>. Chizma <strong>M 2:1</strong> masshtabda bajarilmoqda. Sirkul radiusini (mm) va chizmaga yoziladigan R sonini kiriting:",
+    explain: "M 2:1 masshtabda yoy chizmada 2 baravar kattalashtirilib (20 × 2 = 40 mm) chiziladi, lekin o'lcham yozuvida har doim haqiqiy o'lcham (R20) yoziladi."
+  },
+  {
+    type: "quiz",
+    title: "4-topshiriq: Kichraytirish masshtabi hisobi",
+    prompt: "Detalning haqiqiy uzunligi 80 mm. M 1:4 masshtabda chizma kesmasi necha millimetr chiziladi?",
+    opts: ["20 mm", "320 mm", "80 mm"],
+    ans: 0,
+    explain: "M 1:4 masshtabda haqiqiy o'lcham 4 ga bo'linadi: 80 / 4 = 20 mm."
+  },
+  {
+    type: "quiz",
+    title: "5-topshiriq: Kattalashtirish masshtabida o'lcham yozuvi",
+    prompt: "Chizmada M 5:1 ko'rsatilgan. O'lcham chizig'ida 12 raqami turibdi. Detalning haqiqiy o'lchami qancha?",
+    opts: ["60 mm", "12 mm", "2.4 mm"],
+    ans: 1,
+    explain: "Standart qoidaga ko'ra masshtabdan qat'i nazar o'lcham chizig'ida detalning haqiqiy o'lchami yoziladi, demak 12 mm."
+  },
+  {
+    type: "quiz",
+    title: "6-topshiriq: Format va masshtab mosligi",
+    prompt: "A4 format (210×297 mm) ga uzunligi 420 mm bo'lgan val chizmasini joylashtirish uchun qaysi masshtab tanlanadi?",
+    opts: ["M 2:1", "M 1:1", "M 1:2"],
+    ans: 2,
+    explain: "420 mm uzunlik A4 varaqqa sig'ishi uchun M 1:2 masshtab qo'llaniladi (chizmada 210 mm bo'ladi)."
+  },
+  {
+    type: "quiz",
+    title: "7-topshiriq: Tutashma yoyini chizish",
+    prompt: "Tutashma yoyi radiusi R = 15 mm. M 2:1 masshtabda sirkul oyoqlari orasini necha mm ochib yoy chizamiz?",
+    opts: ["15 mm", "30 mm", "7.5 mm"],
+    ans: 1,
+    explain: "M 2:1 masshtabda grafik tasvir 2 baravar kattalashtiriladi, shuning uchun sirkul 15 × 2 = 30 mm ochiladi."
+  },
+  {
+    type: "quiz",
+    title: "8-topshiriq: 2D chizmadan 3D masofani aniqlash",
+    prompt: "M 1:2 masshtabdagi chizmada ikki teshik markazi orasidagi kesma 45 mm chiqdi. 3D modelda bu masofa nechaga teng?",
+    opts: ["90 mm", "22.5 mm", "45 mm"],
+    ans: 0,
+    explain: "M 1:2 masshtabda tasvir 2 marta kichraytirilgan, demak 3D modeldagi haqiqiy masofa 45 × 2 = 90 mm."
+  }
+];
+
+let stepIdx = 0;
+let stepLocked = false;
+let userAnswers = []; // har bir qadam natijasi: { title, ok, explain }
+let m1Val = 100, m2Val = 1, m3R = 20, m3Lbl = "", pickedQuiz = null;
+
+function switchScreen(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+}
+
+function beginGame(startMs) {
+  roomStatus = "running";
+  startTimeMs = startMs;
+  stepIdx = 0;
+  userAnswers = [];
+  document.getElementById("modeBadge").textContent = isSolo ? "Yakka mashq" : `O'quvchi: ${myName}`;
+  document.getElementById("scoreBadge").style.display = "inline-block";
+  switchScreen("gameScreen");
+  renderStep();
+
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    const elapsed = Math.floor((Date.now() - startTimeMs) / 1000);
+    const left = Math.max(0, TOTAL_SECONDS - elapsed);
+    const mm = String(Math.floor(left / 60)).padStart(2, "0");
+    const ss = String(left % 60).padStart(2, "0");
+    document.getElementById("timerBadge").textContent = `${mm}:${ss}`;
+    if (left <= 0) {
+      finishGame();
+    }
+  }, 300);
+}
+
+function renderStepScene() {
+  const svg = document.getElementById("sceneSvg");
+  const st = steps[stepIdx];
+  if (!st) return;
+
+  if (st.type === "m1") {
+    svg.innerHTML = `
+      <text x="24" y="28" fill="#38bdf8" font-size="13" font-weight="bold">2D CHIZMA (M 1:5)</text>
+      <rect x="45" y="125" width="90" height="50" fill="rgba(56,189,248,0.14)" stroke="#f8fafc" stroke-width="2.2"/>
+      <line x1="45" y1="190" x2="135" y2="190" stroke="#38bdf8" stroke-width="1.5"/>
+      <text x="58" y="184" fill="#facc15" font-size="12" font-weight="bold">kesma: 30 mm</text>
+      <line x1="250" y1="20" x2="250" y2="340" stroke="#334155" stroke-dasharray="6,4" stroke-width="2"/>
+      <text x="285" y="28" fill="#22c55e" font-size="13" font-weight="bold">3D DETAL (L = ${m1Val} mm)</text>
+      ${box3D(m1Val, 75, 65, 405, 185, 0.7, "#38bdf8", "#0284c7", "#0369a1")}
+    `;
+  } else if (st.type === "m2") {
+    const realW = 360, realH = 220;
+    const pxW = (realW * m2Val) * 0.65;
+    const pxH = (realH * m2Val) * 0.65;
+    const fx = 165, fy = 30, fw = 230, fh = 300;
+    const rx = fx + (fw - pxW)/2, ry = fy + (fh - 35 - pxH)/2;
+    svg.innerHTML = `
+      <text x="20" y="24" fill="#38bdf8" font-size="12" font-weight="bold">Detal: 360 × 220 mm</text>
+      <rect x="${fx}" y="${fy}" width="${fw}" height="${fh}" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5"/>
+      <rect x="${fx+14}" y="${fy+6}" width="${fw-20}" height="${fh-12}" fill="none" stroke="#f8fafc" stroke-width="2"/>
+      <rect x="${fx+fw-116}" y="${fy+fh-40}" width="110" height="34" fill="#1e293b" stroke="#f8fafc" stroke-width="1.5"/>
+      <text x="${fx+fw-106}" y="${fy+fh-19}" fill="#38bdf8" font-size="11" font-weight="bold">M ${m2Val===0.5?'1:2':m2Val===0.25?'1:4':'1:1'}</text>
+      <rect x="${rx}" y="${ry}" width="${pxW}" height="${pxH}" fill="rgba(56,189,248,0.2)" stroke="#38bdf8" stroke-width="2.5"/>
+    `;
+  } else if (st.type === "m3") {
+    const rPx = m3R * 1.6;
+    const bx = 245, by = 110, bw = 150, bh = 110;
+    svg.innerHTML = `
+      <text x="24" y="28" fill="#38bdf8" font-size="13" font-weight="bold">3D TUTASHMA (R = 20 mm)</text>
+      ${box3D(90, 65, 45, 115, 180, 1.1, "#a855f7", "#7e22ce", "#6b21a8")}
+      <line x1="215" y1="20" x2="215" y2="340" stroke="#334155" stroke-dasharray="6,4" stroke-width="2"/>
+      <text x="245" y="28" fill="#22c55e" font-size="13" font-weight="bold">2D CHIZMA (M 2:1)</text>
+      <path d="M ${bx} ${by+bh} L ${bx} ${by} L ${bx+bw-rPx} ${by} A ${rPx} ${rPx} 0 0 1 ${bx+bw} ${by+rPx} L ${bx+bw} ${by+bh} Z"
+            fill="rgba(168,85,247,0.18)" stroke="#f8fafc" stroke-width="2.5"/>
+      <circle cx="${bx+bw-rPx}" cy="${by+rPx}" r="3" fill="#facc15"/>
+      <line x1="${bx+bw-rPx}" y1="${by+rPx}" x2="${bx+bw - rPx*0.29}" y2="${by + rPx*0.29}" stroke="#facc15" stroke-width="1.8"/>
+      <text x="${bx+bw-rPx-18}" y="${by+rPx+18}" fill="#facc15" font-size="14" font-weight="bold">R${m3Lbl || '?'}</text>
+    `;
+  } else {
+    svg.innerHTML = `
+      <text x="24" y="28" fill="#38bdf8" font-size="13" font-weight="bold">3D FAZOVIY MODEL TAHLILI</text>
+      ${box3D(125, 78, 75, 280, 185, 1.15, "#38bdf8", "#0284c7", "#0369a1")}
+    `;
+  }
+}
+
+function renderStep() {
+  stepLocked = false;
+  pickedQuiz = null;
+  const st = steps[stepIdx];
+  document.getElementById("stepHeader").textContent = `${stepIdx + 1}-topshiriq / ${steps.length}`;
+  document.getElementById("taskPromptTitle").textContent = st.title;
+  document.getElementById("instantMarkArea").innerHTML = "";
+  document.getElementById("submitStepBtn").style.display = "inline-block";
+  document.getElementById("submitStepBtn").disabled = false;
+  document.getElementById("nextStepBtn").style.display = "none";
+
+  const area = document.getElementById("taskControls");
+  if (st.type === "m1") {
+    m1Val = 100;
+    area.innerHTML = `
+      <p style="font-size:0.9rem;color:#cbd5e1;margin-top:0;">${st.prompt}</p>
+      <div class="ctrl-box">
+        <label>3D detalning haqiqiy uzunligi L: <span id="m1Txt" style="color:var(--accent)">100</span> mm</label>
+        <input type="range" id="m1Inp" min="60" max="200" step="10" value="100">
+      </div>
+    `;
+    document.getElementById("m1Inp").addEventListener("input", e => {
+      if (stepLocked) return;
+      m1Val = Number(e.target.value);
+      document.getElementById("m1Txt").textContent = m1Val;
+      renderStepScene();
+    });
+  } else if (st.type === "m2") {
+    m2Val = 1;
+    area.innerHTML = `
+      <p style="font-size:0.9rem;color:#cbd5e1;margin-top:0;">${st.prompt}</p>
+      <div class="ctrl-box" id="m2Grp">
+        <button class="opt-btn" data-s="1"><span>M 1:1</span><span class="slot"></span></button>
+        <button class="opt-btn" data-s="0.5"><span>M 1:2</span><span class="slot"></span></button>
+        <button class="opt-btn" data-s="0.25"><span>M 1:4</span><span class="slot"></span></button>
+      </div>
+    `;
+    document.querySelectorAll("#m2Grp .opt-btn").forEach(b => {
+      b.addEventListener("click", () => {
+        if (stepLocked) return;
+        document.querySelectorAll("#m2Grp .opt-btn").forEach(x => x.style.borderColor = "#475569");
+        b.style.borderColor = "var(--accent)";
+        m2Val = Number(b.dataset.s);
+        renderStepScene();
+      });
+    });
+  } else if (st.type === "m3") {
+    m3R = 20; m3Lbl = "";
+    area.innerHTML = `
+      <p style="font-size:0.9rem;color:#cbd5e1;margin-top:0;">${st.prompt}</p>
+      <div class="ctrl-box">
+        <label>Sirkul radiusi: <span id="m3Txt" style="color:var(--accent)">20</span> mm</label>
+        <input type="range" id="m3Inp" min="10" max="50" step="5" value="20">
+      </div>
+      <div class="ctrl-box">
+        <label>Chizmaga yoziladigan R raqami:</label>
+        <input type="number" id="m3Num" placeholder="Son kiriting">
+      </div>
+    `;
+    document.getElementById("m3Inp").addEventListener("input", e => {
+      if (stepLocked) return;
+      m3R = Number(e.target.value);
+      document.getElementById("m3Txt").textContent = m3R;
+      renderStepScene();
+    });
+    document.getElementById("m3Num").addEventListener("input", e => {
+      if (stepLocked) return;
+      m3Lbl = e.target.value;
+      renderStepScene();
+    });
+  } else if (st.type === "quiz") {
+    area.innerHTML = `
+      <p style="font-size:0.95rem;font-weight:600;color:#f8fafc;margin-top:0;">${st.prompt}</p>
+      <div id="quizGrp">
+        ${st.opts.map((o, i) => `<button class="opt-btn" data-i="${i}"><span>${o}</span><span class="slot"></span></button>`).join("")}
+      </div>
+    `;
+    document.querySelectorAll("#quizGrp .opt-btn").forEach(b => {
+      b.addEventListener("click", () => {
+        if (stepLocked) return;
+        document.querySelectorAll("#quizGrp .opt-btn").forEach(x => x.style.borderColor = "#475569");
+        b.style.borderColor = "var(--accent)";
+        pickedQuiz = Number(b.dataset.i);
+      });
+    });
+  }
+  renderStepScene();
+}
+
+// Javobni belgilash (faqat yashil ✓ yoki qizil ✕ pitichka chiqadi, izoh chiqmaydi)
+document.getElementById("submitStepBtn").addEventListener("click", () => {
+  if (stepLocked) return;
+  const st = steps[stepIdx];
+  let isOk = false;
+
+  if (st.type === "m1") {
+    isOk = (m1Val === 150);
+  } else if (st.type === "m2") {
+    isOk = (m2Val === 0.5);
+    document.querySelectorAll("#m2Grp .opt-btn").forEach(b => {
+      if (Number(b.dataset.s) === m2Val) {
+        b.classList.add(isOk ? "picked-ok" : "picked-err");
+        b.querySelector(".slot").innerHTML = isOk ? `<span class="mark-badge mark-ok">✓</span>` : `<span class="mark-badge mark-err">✕</span>`;
+      }
+    });
+  } else if (st.type === "m3") {
+    if (!m3Lbl) { alert("R raqamini ham kiriting!"); return; }
+    isOk = (m3R === 40 && Number(m3Lbl) === 20);
+  } else if (st.type === "quiz") {
+    if (pickedQuiz === null) { alert("Variantlardan birini tanlang!"); return; }
+    isOk = (pickedQuiz === st.ans);
+    document.querySelectorAll("#quizGrp .opt-btn").forEach(b => {
+      if (Number(b.dataset.i) === pickedQuiz) {
+        b.classList.add(isOk ? "picked-ok" : "picked-err");
+        b.querySelector(".slot").innerHTML = isOk ? `<span class="mark-badge mark-ok">✓</span>` : `<span class="mark-badge mark-err">✕</span>`;
+      }
+    });
+  }
+
+  stepLocked = true;
+  userAnswers.push({ title: st.title, ok: isOk, explain: st.explain });
+
+  // Faqat yashil yoki qizil pitichka ko'rsatish
+  document.getElementById("instantMarkArea").innerHTML = isOk
+    ? `<span class="mark-badge mark-ok">✓</span>`
+    : `<span class="mark-badge mark-err">✕</span>`;
+
+  const correctSoFar = userAnswers.filter(a => a.ok).length;
+  document.getElementById("scoreBadge").textContent = `Ball: ${correctSoFar * 100}`;
+
+  document.getElementById("submitStepBtn").style.display = "none";
+  const nextBtn = document.getElementById("nextStepBtn");
+  nextBtn.style.display = "inline-block";
+  nextBtn.textContent = stepIdx < steps.length - 1 ? "Keyingi topshiriq →" : "Yakunlash va natijani ko'rish";
+});
+
+document.getElementById("nextStepBtn").addEventListener("click", () => {
+  if (stepIdx < steps.length - 1) {
+    stepIdx++;
+    renderStep();
+  } else {
+    finishGame();
+  }
+});
+
+// ================= YAKUNLASH, REYTING VA SALYUT =================
+function finishGame() {
+  if (timerInterval) clearInterval(timerInterval);
+  roomStatus = "finished";
+
+  const elapsedSec = Math.min(TOTAL_SECONDS, Math.max(1, Math.floor((Date.now() - startTimeMs) / 1000)));
+  const correctCnt = userAnswers.filter(a => a.ok).length;
+  const speedBonus = correctCnt > 0 ? Math.max(0, Math.round(((TOTAL_SECONDS - elapsedSec) / TOTAL_SECONDS) * 50 * (correctCnt / steps.length))) : 0;
+  const totalScore = correctCnt * 100 + speedBonus;
+
+  const finalPlayer = {
+    name: myName,
+    score: totalScore,
+    correct: correctCnt,
+    elapsedSec: elapsedSec,
+    finished: true
+  };
+  players[myId] = finalPlayer;
+
+  if (!isSolo) {
+    if (roomRef) {
+      roomRef.child("players/" + myId).set(finalPlayer);
+    } else {
+      broadcastLocal({ type: "finish", id: myId, player: finalPlayer });
+    }
+  }
+
+  switchScreen("resultScreen");
+  renderResults();
+  renderReview();
+}
+
+function formatTime(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, "0");
+  const s = String(sec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function renderResults() {
+  const sorted = Object.entries(players).map(([id, p]) => ({ id, ...p })).sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.elapsedSec !== b.elapsedSec) return a.elapsedSec - b.elapsedSec;
+    return b.correct - a.correct;
+  });
+
+  const myRankIdx = sorted.findIndex(p => p.id === myId);
+  const banner = document.getElementById("personalRankBanner");
+  if (myRankIdx !== -1) {
+    const rankNum = myRankIdx + 1;
+    let medalTxt = rankNum === 1 ? "🥇 1-o'rin (Oltin medal!)" : rankNum === 2 ? "🥈 2-o'rin (Kumush medal!)" : rankNum === 3 ? "🥉 3-o'rin (Bronza medal!)" : `${rankNum}-o'rin`;
+    banner.textContent = `Sizning o'rningiz: ${medalTxt} • ${sorted[myRankIdx].score} ball`;
+
+    if (rankNum === 1 && sorted[myRankIdx].correct > 0) {
+      launchFireworks();
+    }
+  } else {
+    banner.textContent = `Jami ishtirokchilar: ${sorted.length}`;
+    if (sorted.length > 0 && sorted[0].finished && sorted[0].correct > 0) {
+      launchFireworks();
+    }
+  }
+
+  const top3Order = [
+    { idx: 1, cls: "second", medal: "🥈", label: "2-o'rin" },
+    { idx: 0, cls: "first",  medal: "🥇", label: "1-o'rin (Oltin medal)" },
+    { idx: 2, cls: "third",  medal: "🥉", label: "3-o'rin" }
+  ];
+
+  const podiumEl = document.getElementById("podiumArea");
+  podiumEl.innerHTML = top3Order.map(slot => {
+    const p = sorted[slot.idx];
+    if (!p) {
+      return `<div class="podium-card ${slot.cls}" style="opacity:0.45;"><span class="medal">${slot.medal}</span><strong>${slot.label}</strong><div style="font-size:0.85rem;color:var(--muted);">Bo'sh o'rin</div></div>`;
+    }
+    return `
+      <div class="podium-card ${slot.cls}">
+        <span class="medal">${slot.medal}</span>
+        <div style="font-size:0.82rem;color:var(--accent);font-weight:700;">${slot.label}</div>
+        <div style="font-size:1.05rem;font-weight:800;margin:4px 0;">${escapeHtml(p.name)}</div>
+        <div style="font-size:0.9rem;color:#86efac;">${p.score} ball (${p.correct}/${steps.length})</div>
+        <div style="font-size:0.8rem;color:var(--muted);">Vaqt: ${formatTime(p.elapsedSec)}</div>
+      </div>
+    `;
+  }).join("");
+
+  const tbody = document.getElementById("rankTableBody");
+  tbody.innerHTML = sorted.map((p, i) => `
+    <tr class="${p.id === myId ? 'my-row' : ''}">
+      <td><strong>${i + 1}-o'rin</strong> ${i===0?'🥇':i===1?'🥈':i===2?'🥉':''}</td>
+      <td>${escapeHtml(p.name)} ${p.id === myId ? '(Siz)' : ''}</td>
+      <td>${p.correct} / ${steps.length}</td>
+      <td>${p.finished ? formatTime(p.elapsedSec) : 'Jarayonda...'}</td>
+      <td><strong>${p.score}</strong></td>
+    </tr>
+  `).join("");
+}
+
+function renderReview() {
+  const list = document.getElementById("reviewList");
+  list.innerHTML = userAnswers.map((a, i) => `
+    <div class="review-item ${a.ok ? 'good' : 'bad'}">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <strong>${escapeHtml(a.title)}</strong>
+        <span class="mark-badge ${a.ok ? 'mark-ok' : 'mark-err'}">${a.ok ? '✓' : '✕'}</span>
+      </div>
+      <div style="color:#cbd5e1;">${a.explain}</div>
+    </div>
+  `).join("");
+}
+
+// ================= SALYUT (MUSHAKBOZLIK) ANIMATSIYASI =================
+let fireworksStarted = false;
+function launchFireworks() {
+  if (fireworksStarted) return;
+  fireworksStarted = true;
+  const canvas = document.getElementById("fireworksCanvas");
+  canvas.style.display = "block";
+  const ctx = canvas.getContext("2d");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const particles = [];
+  const colors = ["#facc15", "#38bdf8", "#22c55e", "#f472b6", "#a855f7", "#fb923c"];
+
+  function burst(x, y) {
+    for (let i = 0; i < 65; i++) {
+      const angle = (Math.PI * 2 * i) / 65;
+      const speed = 2 + Math.random() * 5;
+      particles.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        alpha: 1,
+        color: colors[Math.floor(Math.random() * colors.length)]
+      });
+    }
+  }
+
+  let frames = 0;
+  function animate() {
+    frames++;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (frames % 28 === 1 && frames < 240) {
+      burst(canvas.width * (0.2 + Math.random() * 0.6), canvas.height * (0.18 + Math.random() * 0.35));
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.06;
+      p.alpha -= 0.015;
+      if (p.alpha <= 0) {
+        particles.splice(i, 1);
+      } else {
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (frames < 320 || particles.length > 0) {
+      requestAnimationFrame(animate);
+    } else {
+      canvas.style.display = "none";
+    }
+  }
+  animate();
+}
+</script>
+</body>
+</html>
